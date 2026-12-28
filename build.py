@@ -5,12 +5,12 @@ from zipfile import ZipFile, ZipInfo, ZIP_STORED
 
 root = Path("Lootweiler")
 files = ["Lootweiler.toc", "Profiles.lua", "Compare.lua", "Items.lua", "Interface.lua"]
-files += [f"Media/{name}.tga" for name in ("Dog", "Upgrade", "Best", "Vendor", "Unknown")]
+files += [f"Media/{name}.tga" for name in ("Dog", "Upgrade", "Best", "Vendor", "Poop")]
 toc = (root / files[0]).read_text()
 assert [line for line in toc.splitlines() if line and not line.startswith("#")] == files[1:5]
 assert "## Interface: 16001\n" in toc and "## X-Curse-Project-ID: 1909596\n" in toc
 version = next(s.split(": ")[1] for s in toc.splitlines() if s.startswith("## Version: "))
-assert version == "0.1.0-alpha.1"
+assert version == "0.1.0-alpha.3"
 out = Path(f"Lootweiler-{version}.zip")
 assert sorted(str(f.relative_to(root)) for f in root.rglob("*") if f.is_file()) == sorted(files)
 with ZipFile(out, "w", ZIP_STORED) as z:

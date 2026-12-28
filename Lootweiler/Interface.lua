@@ -3,15 +3,28 @@ local T=L.text
 local f=CreateFrame("Frame")
 local art=L.path
 local add=hooksecurefunc
-local message={
-    spec=T("Choose a profile with /lootweiler","Scegli una spec con /lootweiler"),
-    loading=T("Waiting for item data","Dati in caricamento"),
-    effect=T("Check item effects","Controlla gli effetti"),
-    set=T("Check set bonuses","Controlla il bonus di set"),
-    requirement=T("Check requirements","Controlla i requisiti"),
-    unique=T("Check unique items","Controlla i vincoli"),
-    pair=T("Check both hands","Controlla entrambe le mani")
-}
+local chooseSpec=T("Choose a spec with /lwo","Scegli una spec con /lwo")
+local sell=T("SELL","VENDI")
+local function salePrice(total)
+    local formatMoney=GetMoneyString or GetCoinTextureString
+    if formatMoney then return formatMoney(total) end
+    local gold,silver,copper=math.floor(total/10000),math.floor(total/100)%100,total%100
+    local parts={}
+    if gold>0 then parts[#parts+1]=gold.."g" end
+    if silver>0 then parts[#parts+1]=silver.."s" end
+    if copper>0 then parts[#parts+1]=copper.."c" end
+    return table.concat(parts," ")
+end
+-- Keep the full item payload so different variants are never merged.
+local function itemKey(link)
+    return link and (link:match("|H(item:[^|]+)|h") or link)
+end
+local function symbolFor(r)
+    if r.vendor then return "Vendor" end
+    if r.best then return "Best" end
+    if r.state=="upgrade" then return "Upgrade" end
+    if r.state=="downgrade" then return "Poop" end
+end
 local marks=setmetatable({},{__mode="k"})
 local quest,rolls,bags={},{},{}
 local needData,pending,refresh,retries=false,false,nil,0
@@ -23,35 +36,62 @@ end
 local function clear(bucket)
     for frame in pairs(bucket) do
         local m=marks[frame]
-        if m then m.icon:Hide() m.label:Hide() end
+        if m then
+            m.icon:Hide()
+            m.label:Hide()
+            if m.sale then m.sale:Hide() m.ribbon:Hide() end
+            m.vendor,m.link,m.best=nil,nil,nil
+        end
         bucket[frame]=nil
     end
 end
 local function decorate(bucket,b,anchor,r)
-    if r.reason=="loading" then needData=true end
-    local symbol=r.vendor and "Vendor" or r.best and "Best" or r.state=="upgrade" and "Upgrade"
-    if not symbol and r.state=="check" and r.reason~="loading" and r.reason~="spec" then symbol="Unknown" end
+    if r.reason=="loading" or r.reason=="unscored" then needData=true end
+    local symbol=symbolFor(r)
     if not symbol then return end
     local m=marks[b]
     if not m then
         if InCombatLockdown() and b:IsProtected() then return end
         m={icon=b:CreateTexture(nil,"OVERLAY",nil,7),label=b:CreateFontString(nil,"OVERLAY","NumberFontNormalSmall")}
         marks[b]=m
-        m.icon:SetSize(16,16)
-        m.icon:SetPoint("TOPLEFT",anchor,"TOPLEFT",-2,2)
-        m.label:SetPoint("BOTTOMLEFT",anchor,"BOTTOMLEFT",0,1)
+        m.label:SetPoint("BOTTOM",anchor,"BOTTOM",0,1)
         m.label:SetShadowOffset(1,-1)
         m.label:SetShadowColor(0,0,0,1)
         m.label:SetTextColor(.61,1,.36)
         m.label:Hide()
+        if bucket==quest then
+            m.ribbon=b:CreateTexture(nil,"OVERLAY",nil,5)
+            m.ribbon:SetColorTexture(.10,.055,.015,.96)
+            m.sale=b:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+            m.sale:SetText(sell)
+            m.sale:SetTextColor(1,.84,.24)
+            m.sale:SetPoint("TOP",anchor,"TOP",0,3)
+            m.ribbon:SetPoint("TOPLEFT",m.sale,"TOPLEFT",-2,1)
+            m.ribbon:SetPoint("BOTTOMRIGHT",m.sale,"BOTTOMRIGHT",2,-1)
+            m.sale:Hide()
+            m.ribbon:Hide()
+        end
     end
     bucket[b]=true
     m.vendor=r.vendor and r.price or nil
-    m.link=r.link
+    m.link=itemKey(r.link)
+    m.best=r.best
+    m.icon:ClearAllPoints()
+    if m.vendor then
+        -- Leave the native stack count in the bottom right uncovered.
+        m.icon:SetSize(20,20)
+        m.icon:SetPoint("BOTTOMLEFT",anchor,"BOTTOMLEFT",-3,-2)
+        m.ribbon:Show()
+        m.sale:Show()
+    else
+        m.icon:SetSize(18,18)
+        m.icon:SetPoint("TOPLEFT",anchor,"TOPLEFT",-2,2)
+    end
     m.icon:SetTexture(art..symbol)
     m.icon:Show()
-    if r.state=="upgrade" and bucket~=bags and #L.number(r.delta)<=5 and (r.count or 1)==1 then
-        m.label:SetText(L.number(r.delta))
+    local points=r.state=="upgrade" and L.number(r.delta)
+    if points and #points<=(bucket==bags and 4 or 5) and (r.count or 1)==1 then
+        m.label:SetText(points)
         m.label:Show()
     end
 end
@@ -131,8 +171,7 @@ local function inventory()
     bag(ContainerFrameCombinedBags)
 end
 local function title()
-    if not L.spec then return message.spec end
-    return L.spec.name.."  ·  "..(L.manual and T("Manual","Manuale") or "Auto")
+    return L.spec and L.spec.name or chooseSpec
 end
 local function tooltip(tip,data)
     if tip~=GameTooltip and tip~=ItemRefTooltip then return end
@@ -141,22 +180,22 @@ local function tooltip(tip,data)
     if not L.safe(link) then return end
     if not link and tip.GetItem then link=select(2,tip:GetItem()) end
     if not L.safe(link) or type(link)~="string" then return end
+    local owner=tip.GetOwner and tip:GetOwner()
+    local mark=owner and quest[owner] and marks[owner]
+    if mark and (not mark.icon:IsShown() or mark.link~=itemKey(link)) then mark=nil end
+    if mark and mark.vendor then
+        local why=T("Highest vendor price","Miglior prezzo di vendita")
+        tip:AddLine("|T"..art.."Vendor:18:18|t |cffffd54a"..sell.."|r  "..why.."  "..salePrice(mark.vendor),1,.86,.48,true)
+        return
+    end
     local r,x=L.evaluate(link)
-    local mark=tip.GetOwner and marks[tip:GetOwner()]
-    if mark and mark.vendor and mark.link==link and quest[tip:GetOwner()] and mark.icon:IsShown() then
-        local price=GetCoinTextureString and GetCoinTextureString(mark.vendor) or tostring(mark.vendor).."c"
-        tip:AddLine("|T"..art.."Vendor:14:14|t Lootweiler  "..T("Best vendor value","Miglior vendita").."  "..price,1,.83,.3,true)
-        return
-    end
-    if not x or not x.gear or r.state=="skip" then return end
-    if r.state=="check" then
-        tip:AddLine("|cffcf94ffLootweiler|r  "..(message[r.reason] or message.effect),1,.82,.39,true)
-        return
-    end
-    local good=r.delta>0
-    local icon=good and ("|T"..art.."Upgrade:14:14|t ") or ""
-    local color=good and "|cff9dff65" or "|cffbdb2ce"
-    tip:AddDoubleLine(icon.."|cffd59affLootweiler|r  "..L.spec.name..(L.manual and " *" or ""),color..L.number(r.delta).." pt|r",1,.94,.76,1,1,1)
+    if not x or not L.spec or (r.state~="upgrade" and r.state~="downgrade") then return end
+    local good=r.state=="upgrade"
+    local symbol=symbolFor(r)
+    if good and mark and mark.best then symbol="Best" end
+    local icon="|T"..art..symbol..":17:17|t "
+    local color=good and "|cff9dff65" or "|cffff9d85"
+    tip:AddDoubleLine(icon.."|cffd59affLootweiler|r  "..L.spec.name,color..L.number(r.delta).." pt|r",1,.94,.76,1,1,1)
     if good then
         local old=r.old and r.old.name or T("Empty slot","Slot vuoto")
         if r.second then old=old.." + "..r.second.name end
@@ -200,7 +239,7 @@ local function options()
     local help=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
     help:SetPoint("TOP",choice,"BOTTOM",0,-10)
     help:SetWidth(280)
-    help:SetText(T("Auto follows your talents. Choose any spec to farm its gear. An asterisk marks a manual profile.","Auto segue i talenti. Scegli una spec per cercare il suo equip. L’asterisco indica la scelta manuale."))
+    help:SetText(T("Auto follows your talents. Choose any spec to farm its gear.","Auto segue i talenti. Scegli una spec per cercare il suo equip."))
     menu=CreateFrame("Frame",nil,panel,"BackdropTemplate")
     menu:SetFrameLevel(choice:GetFrameLevel()+5)
     menu:SetPoint("TOP",choice,"BOTTOM",0,0)
@@ -335,7 +374,7 @@ local function init()
         "PLAYER_TALENT_UPDATE","SPELLS_CHANGED","SKILL_LINES_CHANGED"}) do
         pcall(f.RegisterEvent,f,event)
     end
-    if not L.spec then print("|cffd59affLootweiler|r  "..message.spec) end
+    if not L.spec then print("|cffd59affLootweiler|r  "..chooseSpec) end
 end
 f:RegisterEvent("PLAYER_LOGIN")
 f:SetScript("OnEvent",function(_,event)

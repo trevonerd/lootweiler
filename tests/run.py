@@ -1,3 +1,8 @@
-from lupa.lua51 import LuaRuntime
 from pathlib import Path
-LuaRuntime().execute(Path('tests/run.lua').read_text())
+from lupa.lua51 import LuaRuntime
+
+suite = Path("tests/run.lua").read_text()
+for locale in ("enUS", "itIT"):
+    runtime = LuaRuntime()
+    runtime.globals().TEST_LOCALE = locale
+    runtime.execute(suite)

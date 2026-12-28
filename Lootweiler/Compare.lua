@@ -25,8 +25,9 @@ function L.compare(item,read,spec,dual)
     if not item then return uncertain("loading") end
     if item.blocked or not item.gear then return {state="skip"} end
     local slots=L.slots[item.loc]
+    if not slots then return {state="skip"} end
     if not spec then return uncertain("spec") end
-    if not slots or item.reason then return uncertain(item.reason or "effect") end
+    if item.reason then return uncertain(item.reason) end
     local main,off
     local weapon=slots[1]==16 or slots[1]==17
     if weapon then
@@ -49,6 +50,9 @@ function L.compare(item,read,spec,dual)
         end
         local second=item.loc=="2HWEAPON" and off or false
         if not conflicts(item,other) then
+            if (old and (old.blocked or not old.gear)) or (second and (second.blocked or not second.gear)) then
+                return uncertain("unscored")
+            end
             if old and old.reason then return uncertain(old.reason) end
             if second and second.reason then return uncertain(second.reason) end
             local before=score(old,slot,spec.w)+score(second,17,spec.w)
@@ -56,7 +60,7 @@ function L.compare(item,read,spec,dual)
             local diff=after-before
             local delta=(diff<0 and -1 or 1)*math.floor(math.abs(diff)+.5)
             if not best or delta>best.delta then
-                best={state=delta>0 and "upgrade" or "same",delta=delta,old=old,second=second,
+                best={state=delta>0 and "upgrade" or delta<0 and "downgrade" or "same",delta=delta,old=old,second=second,
                       slot=slot,before=before,after=after}
             end
         end

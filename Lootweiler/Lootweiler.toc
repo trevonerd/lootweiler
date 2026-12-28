@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Lootweiler
 ## Author: Marco Trevisani (Trevisoft)
-## Version: 0.1.0-alpha.1
+## Version: 0.1.0-alpha.3
 ## X-Curse-Project-ID: 1909596
 ## Notes: Spec-aware upgrades in bags, quest choices, group rolls and tooltips. /lootweiler
 ## Notes-itIT: Confronta equipaggiamento, premi e bottino per la tua spec. /lootweiler

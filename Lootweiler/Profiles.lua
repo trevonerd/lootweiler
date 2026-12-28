@@ -19,7 +19,10 @@ local spell = {INT=9, STA=3, SPI=3, SP=15, HIT=17, CRIT=10, HASTE=10, MP5=7}
 local heal = {INT=13, STA=2, SPI=10, SP=12, HEAL=10, MP5=18, CRIT=7, HASTE=7}
 local rogue = mix(melee,{AGI=17,STR=7,HIT=18,DPS=52})
 local function p(id,name,base,extra)
-    return {id=id,name=name,w=mix(base,extra or {})}
+    local weights=mix(base,extra or {})
+    -- Give plain leveling armor a small value even outside tank profiles.
+    weights.ARMOR=weights.ARMOR or .2
+    return {id=id,name=name,w=weights}
 end
 L.classes={
     WARRIOR={p(26,"Arms",melee,{STR=17,DPS=54}),p(256,"Fury",melee,{HIT=18,HASTE=12}),p(257,"Protection",tank)},
